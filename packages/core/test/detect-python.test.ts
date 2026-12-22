@@ -72,8 +72,32 @@ describe("detect: setuptools project that never declares pytest", () => {
     expect(commands.find((c) => c.kind === "install")?.command).toBe('pip install -e ".[dev]"');
   });
 
-  it("does not invent pytest for unittest suites", async () => {
-    const commands = await scanTemp({ "pyproject.toml": BUILD, "tests/test_x.py": "import unittest\n" });
-    expect(commands.some((c) => c.kind === "test")).toBe(false);
+  const UNIT = { "pyproject.toml": BUILD, "tests/test_x.py": "import unittest\n" };
+  const cmd = (commands: Awaited<ReturnType<typeof scanTemp>>, kind: string) => commands.find((c) => c.kind === kind)?.command;
+
+  it("infers unittest commands from test imports", async () => {
+    const flat = await scanTemp(UNIT);
+    expect(cmd(flat, "test")).toBe("python -m unittest discover -s tests");
+    expect(cmd(flat, "test-file")).toBe("python -m unittest {file}");
+    const pkg = await scanTemp({ ...UNIT, "tests/__init__.py": "" });
+    expect(cmd(pkg, "test")).toBe("python -m unittest discover -s tests -t .");
+    const root = await scanTemp({ "pyproject.toml": BUILD, "test_x.py": "import unittest\n" });
+    expect(cmd(root, "test")).toBe("python -m unittest discover");
+  });
+
+  it("omits the full unittest command when discover would silently miss files", async () => {
+    const commands = await scanTemp({ ...UNIT, "tests/unit/test_y.py": "import unittest\n" });
+    expect(cmd(commands, "test")).toBeUndefined();
+    expect(cmd(commands, "test-file")).toBe("python -m unittest {file}");
+  });
+
+  it("prefers pytest over unittest when a suite uses both", async () => {
+    const commands = await scanTemp({ ...UNIT, "tests/test_y.py": "import pytest\n" });
+    expect(cmd(commands, "test")).toBe("pytest");
+  });
+
+  it("lets a detected Makefile target beat an inferred command", async () => {
+    const commands = await scanTemp({ ...UNIT, Makefile: "test:\n\t./run-tests\n" });
+    expect(cmd(commands, "test")).toBe("make test");
   });
 });

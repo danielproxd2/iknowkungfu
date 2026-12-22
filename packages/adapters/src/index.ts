@@ -57,10 +57,13 @@ function claudeMd(): GeneratedArtifact {
   );
 }
 
+/** Where 1.1.0 and older put the Codex skill, before Codex moved repo skills to `.agents/skills`. */
+export const LEGACY_CODEX_SKILL = ".codex/skills/iknowkungfu/SKILL.md";
+
 function codexSkill(): GeneratedArtifact {
   return shim(
     "codex",
-    ".codex/skills/iknowkungfu/SKILL.md",
+    ".agents/skills/iknowkungfu/SKILL.md",
     "owned-verbatim",
     [
       "---",
@@ -74,7 +77,7 @@ function codexSkill(): GeneratedArtifact {
       "Before any work: read `.iknowkungfu/docs/PROJECT_CONTEXT.md` (facts + exact commands) and follow",
       "`.iknowkungfu/docs/AGENT_RUNBOOK.md` (workflow). Verify changes: `iknowkungfu verify --changed`.",
       "Risk gate before commit: `iknowkungfu risk --staged`. Task recipes: `.iknowkungfu/docs/PROMPTS.md`.",
-      "Never guess a command that isn't in the catalog; never edit inside `rh:` marker blocks.",
+      "Never guess a command that isn't in the catalog; never edit inside `kungfu:` marker blocks.",
       "",
     ].join("\n"),
   );

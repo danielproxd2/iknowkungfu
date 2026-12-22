@@ -16,7 +16,7 @@ export function playbooksArtifact(ctx: DocContext): GeneratedArtifact {
   const test = byKind.get("test");
   if (test) {
     const single = testFile ? testFile.replace("{file}", "<file>") : test;
-    const nameFilter = has(ctx, "pytest") ? `${single} -k "<name>"` : `${single} -t "<name>"`;
+    const nameFilter = has(ctx, "pytest") || has(ctx, "unittest") ? `${single} -k "<name>"` : `${single} -t "<name>"`;
     push("pb-test-failure", [
       "## A test fails",
       `1. Re-run only it: \`${nameFilter}\`. Confirm it is reproducible before touching anything.`,

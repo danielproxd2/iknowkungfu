@@ -30,6 +30,6 @@ Node ≥ 20, pnpm ≥ 11. CI runs {ubuntu, macos, windows} × node {20, 22} plus
 ## Non-negotiables (enforced by tests — don't delete them)
 
 - Determinism: same repo state → byte-identical scan output.
-- User code is never modified: writes only inside the managed-path allowlist and `rh:` marker blocks; user text outside blocks survives refresh.
+- User code is never modified: writes only inside the managed-path allowlist and `kungfu:` marker blocks; user text outside blocks survives refresh.
 - Generated docs stay under their line budgets.
 - Verdicts come from exit codes; reporter parsers are best-effort garnish.

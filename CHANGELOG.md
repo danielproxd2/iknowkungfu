@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 — 2026-12-22
 
 - **Fix (Python):** projects that use pytest without declaring it now get test commands. pytest is picked up from `[tool.pytest]` or `pytest.ini` (detected), or from test files that import it (inferred).
 - **Fix (Python):** a `pyproject.toml` with a build system but no lockfile or `requirements.txt` now gets an install command: `pip install -e .`, with the extra that contains pytest when there is one (inferred).
+- **Fix (Python):** `unittest` suites now get test commands (inferred). The full-suite command is left out when `unittest discover` would silently skip files.
+- **Fix (Codex):** the Codex skill is now written to `.agents/skills/iknowkungfu/`, where Codex looks for repo skills. `refresh` and `adapt` remove the old generated copy in `.codex/skills/iknowkungfu/`.
+- **Fix:** a command detected from a Makefile or justfile now beats one that was only inferred, for example `make test` over a guessed `pytest`.
+- **Fix:** the npm package now includes the README and license.
 
 ## 1.1.0 — 2026-07-07
 

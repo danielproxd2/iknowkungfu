@@ -23,13 +23,17 @@ export interface ScanOptions {
   loaded?: LoadedConfig;
 }
 
-/** Earlier detections win: package scripts beat pyproject beat Makefile, per kind. */
+/** Earlier detections win per kind (package scripts, pyproject, Makefile), but a detected command beats an inferred one. */
 function mergeCommands(detections: StackDetection[]): CatalogCommand[] {
   const merged: CatalogCommand[] = [];
   const seenKinds = new Set<string>();
   const seenCommands = new Set<string>();
+  const detectedKinds = new Set(
+    detections.flatMap((d) => d.commands).filter((c) => c.provenance === "detected").map((c) => c.kind),
+  );
   for (const d of detections) {
     for (const c of d.commands) {
+      if (c.kind !== "custom" && c.provenance === "inferred" && detectedKinds.has(c.kind)) continue;
       if (c.kind === "custom" ? seenCommands.has(c.command) : seenKinds.has(c.kind)) continue;
       seenKinds.add(c.kind);
       seenCommands.add(c.command);

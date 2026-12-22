@@ -67,7 +67,7 @@ Four risk areas are also inferred from directory names (auth, payments, crypto/s
     PROMPTS.md                # ready-made task prompts wired to this repo
 ```
 
-Plus the client shims at the repo root: `AGENTS.md`, `CLAUDE.md`, `.codex/skills/`, `.cursor/rules/`, `.github/copilot-instructions.md`.
+Plus the client shims at the repo root: `AGENTS.md`, `CLAUDE.md`, `.agents/skills/` (Codex), `.cursor/rules/`, `.github/copilot-instructions.md`.
 
 ### Marker blocks
 

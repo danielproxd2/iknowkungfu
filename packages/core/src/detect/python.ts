@@ -70,6 +70,38 @@ function pytestEvidence(index: FileIndex, toml: Toml, deps: Map<string, string |
   return importsPytest ? { provenance: "inferred", source: "heuristic:pytest-import" } : null;
 }
 
+/**
+ * unittest is stdlib, so it is never declared: infer it from test files that import it.
+ * `discover` only descends into packages, so a full-suite command is offered only when it reaches every file.
+ */
+function unittestCommand(index: FileIndex): { full: string | null } | null {
+  const files = index.files.filter(
+    (f) => /(^|\/)test[^/]*\.py$/.test(f) && /^\s*(import|from)\s+unittest\b/m.test(index.read(f) ?? ""),
+  );
+  if (files.length === 0) return null;
+
+  const dirs = [...new Set(files.map((f) => f.split("/").slice(0, -1).join("/")))];
+  let start = dirs[0]!.split("/");
+  for (const d of dirs) {
+    const parts = d.split("/");
+    let i = 0;
+    while (i < start.length && start[i] === parts[i]) i++;
+    start = start.slice(0, i);
+  }
+  const startDir = start.join("/");
+  const isPackage = (dir: string) => index.has(`${dir}/__init__.py`);
+  const reachable = dirs.every((d) => {
+    const parts = d === "" ? [] : d.split("/");
+    for (let n = parts.length; n > (startDir === "" ? 0 : start.length); n--) {
+      if (!isPackage(parts.slice(0, n).join("/"))) return false;
+    }
+    return true;
+  });
+  if (!reachable) return { full: null };
+  if (startDir === "") return { full: "python -m unittest discover" };
+  return { full: `python -m unittest discover -s ${startDir}${isPackage(startDir) ? " -t ." : ""}` };
+}
+
 /** `pip install -e .`, plus the extra that carries pytest when there is one. */
 function editableInstall(toml: Toml): string {
   const optional = get(toml, "project", "optional-dependencies");
@@ -123,6 +155,9 @@ export function detectPython(index: FileIndex, warnings: string[]): StackDetecti
   for (const name of PY_FRAMEWORKS) {
     if (deps.has(name)) frameworks.push(framework(name, deps.get(name), `pyproject.toml#${name}`));
   }
+  // Django suites run through manage.py, not bare unittest.
+  const unittest = pytest || deps.has("django") ? null : unittestCommand(index);
+  if (unittest) frameworks.push({ value: "unittest", provenance: "inferred", source: "heuristic:unittest-import" });
   if (pytest && !deps.has("pytest")) frameworks.push({ value: "pytest", ...pytest });
 
   const requiresPython =
@@ -145,6 +180,11 @@ export function detectPython(index: FileIndex, warnings: string[]): StackDetecti
   if (pytest) {
     commands.push({ kind: "test", command: `${prefix}pytest`, ...pytest });
     commands.push({ kind: "test-file", command: `${prefix}pytest {file}`, provenance: "inferred", source: "heuristic:pytest-file-arg" });
+  }
+  if (unittest) {
+    const source = "heuristic:unittest-import";
+    if (unittest.full) commands.push({ kind: "test", command: `${prefix}${unittest.full}`, provenance: "inferred", source });
+    commands.push({ kind: "test-file", command: `${prefix}python -m unittest {file}`, provenance: "inferred", source });
   }
   if (deps.has("ruff")) {
     commands.push({ kind: "lint", command: `${prefix}ruff check .`, provenance: "inferred", source: "heuristic:ruff-dep" });

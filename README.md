@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/iknowkungfu)](https://www.npmjs.com/package/iknowkungfu)
 [![CI](https://github.com/danielproxd2/iknowkungfu/actions/workflows/ci.yml/badge.svg)](https://github.com/danielproxd2/iknowkungfu/actions/workflows/ci.yml)
 [![node >= 20](https://img.shields.io/node/v/iknowkungfu)](https://www.npmjs.com/package/iknowkungfu)
-[![license MIT](https://img.shields.io/npm/l/iknowkungfu)](LICENSE)
+[![license MIT](https://img.shields.io/npm/l/iknowkungfu)](https://github.com/danielproxd2/iknowkungfu/blob/main/LICENSE)
 
 **"I know kung fu." — your agent, one `init` later.**
 
@@ -14,7 +14,7 @@ Local-first. Model-agnostic. **Works with zero API keys.**
 ```
 $ npx iknowkungfu init
 
-iknowkungfu v1.1.0 — init
+iknowkungfu v1.1.1 — init
 ✔ Detected: nextjs@15.1.0 · react@19.0.0 · vitest@2.1.0 · playwright@1.48.0 · TypeScript 96% · pnpm@9.6.0 · node>=20
 ✔ Command catalog: 9 detected, 2 inferred
 ✔ Mapped 16 files · 3 entrypoints
@@ -23,7 +23,7 @@ iknowkungfu v1.1.0 — init
   written: .iknowkungfu/manifest.json
   written: .iknowkungfu/map.json
   written: .iknowkungfu/docs/PROJECT_CONTEXT.md   (+ 5 more docs)
-  written: AGENTS.md · CLAUDE.md · .codex/skills/ · .cursor/rules/ · copilot-instructions
+  written: AGENTS.md · CLAUDE.md · .agents/skills/ · .cursor/rules/ · copilot-instructions
 
 Done. Commit .iknowkungfu/ and the shims — your whole team's agents get them for free.
 ```
@@ -77,7 +77,7 @@ Declare your risk areas in `.iknowkungfu/config.json` (init asks once) — it's 
 
 ## Documentation
 
-- [CLI reference](docs/CLI.md) — every command, option, exit code, JSON mode, CI wiring
-- [MCP server](docs/MCP.md) — registration per client and all nine tools
-- [Configuration & artifacts](docs/CONFIGURATION.md) — `config.json`, risk areas, marker blocks, provenance
-- [CHANGELOG.md](CHANGELOG.md)
+- [CLI reference](https://github.com/danielproxd2/iknowkungfu/blob/main/docs/CLI.md) — every command, option, exit code, JSON mode, CI wiring
+- [MCP server](https://github.com/danielproxd2/iknowkungfu/blob/main/docs/MCP.md) — registration per client and all nine tools
+- [Configuration & artifacts](https://github.com/danielproxd2/iknowkungfu/blob/main/docs/CONFIGURATION.md) — `config.json`, risk areas, marker blocks, provenance
+- [CHANGELOG.md](https://github.com/danielproxd2/iknowkungfu/blob/main/CHANGELOG.md)
