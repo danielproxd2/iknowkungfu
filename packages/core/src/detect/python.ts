@@ -56,6 +56,29 @@ function collectDeps(toml: Toml): Map<string, string | null> {
   return deps;
 }
 
+type Evidence = Pick<Fact<string>, "provenance" | "source">;
+
+/** Declared or configured pytest is a fact; a test file importing it is a strong hint (it's often never declared). */
+function pytestEvidence(index: FileIndex, toml: Toml, deps: Map<string, string | null>): Evidence | null {
+  if (deps.has("pytest")) return { provenance: "detected", source: "pyproject.toml#pytest" };
+  if (get(toml, "tool", "pytest") !== undefined) return { provenance: "detected", source: "pyproject.toml#tool.pytest" };
+  if (index.has("pytest.ini")) return { provenance: "detected", source: "pytest.ini" };
+  const importsPytest = index.files.some(
+    (f) =>
+      /(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/.test(f) && /^\s*(import|from)\s+pytest\b/m.test(index.read(f) ?? ""),
+  );
+  return importsPytest ? { provenance: "inferred", source: "heuristic:pytest-import" } : null;
+}
+
+/** `pip install -e .`, plus the extra that carries pytest when there is one. */
+function editableInstall(toml: Toml): string {
+  const optional = get(toml, "project", "optional-dependencies");
+  const extra = Object.entries((optional ?? {}) as Toml).find(
+    ([, list]) => Array.isArray(list) && list.some((d) => typeof d === "string" && depName(d) === "pytest"),
+  )?.[0];
+  return extra ? `pip install -e ".[${extra}]"` : "pip install -e .";
+}
+
 export function detectPython(index: FileIndex, warnings: string[]): StackDetection {
   const rawToml = index.read("pyproject.toml");
   const rawReqs = index.read("requirements.txt");
@@ -91,12 +114,16 @@ export function detectPython(index: FileIndex, warnings: string[]): StackDetecti
     prefix = "poetry run ";
   } else if (rawReqs !== null) {
     packageManager = { value: "pip", provenance: "detected", source: "requirements.txt" };
+  } else if (get(toml, "build-system") !== undefined && !index.has("pdm.lock")) {
+    packageManager = { value: "pip", provenance: "inferred", source: "heuristic:pyproject-build-system" };
   }
 
+  const pytest = pytestEvidence(index, toml, deps);
   const frameworks: Fact<string>[] = [];
   for (const name of PY_FRAMEWORKS) {
     if (deps.has(name)) frameworks.push(framework(name, deps.get(name), `pyproject.toml#${name}`));
   }
+  if (pytest && !deps.has("pytest")) frameworks.push({ value: "pytest", ...pytest });
 
   const requiresPython =
     get(toml, "project", "requires-python") ?? get(toml, "tool", "poetry", "dependencies", "python");
@@ -110,13 +137,13 @@ export function detectPython(index: FileIndex, warnings: string[]): StackDetecti
     const install: Record<string, string> = {
       uv: "uv sync",
       poetry: "poetry install",
-      pip: "pip install -r requirements.txt",
+      pip: rawReqs !== null ? "pip install -r requirements.txt" : editableInstall(toml),
     };
     const cmd = install[packageManager.value];
-    if (cmd) commands.push({ kind: "install", command: cmd, provenance: "detected", source: packageManager.source });
+    if (cmd) commands.push({ kind: "install", command: cmd, provenance: packageManager.provenance, source: packageManager.source });
   }
-  if (deps.has("pytest")) {
-    commands.push({ kind: "test", command: `${prefix}pytest`, provenance: "detected", source: "pyproject.toml#pytest" });
+  if (pytest) {
+    commands.push({ kind: "test", command: `${prefix}pytest`, ...pytest });
     commands.push({ kind: "test-file", command: `${prefix}pytest {file}`, provenance: "inferred", source: "heuristic:pytest-file-arg" });
   }
   if (deps.has("ruff")) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fix (Python):** projects that use pytest without declaring it now get test commands. pytest is picked up from `[tool.pytest]` or `pytest.ini` (detected), or from test files that import it (inferred).
+- **Fix (Python):** a `pyproject.toml` with a build system but no lockfile or `requirements.txt` now gets an install command: `pip install -e .`, with the extra that contains pytest when there is one (inferred).
+
 ## 1.1.0 — 2026-07-07
 
 **Renamed: `repo-harness-cli` → `iknowkungfu`.** Same tool, better name — it downloads knowledge of your repo straight into your agent's head.
