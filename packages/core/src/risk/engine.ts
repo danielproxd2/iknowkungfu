@@ -7,6 +7,8 @@ import {
   type RiskReport,
 } from "@iknowkungfu/schemas";
 import { pathInArea } from "../artifacts/context";
+import { classifyRole } from "../graph/roles";
+import { nameMatchesSource } from "../graph/testmap";
 import type { ParsedDiffFile } from "../git";
 import { effectiveRiskAreas } from "./areas";
 
@@ -26,16 +28,17 @@ type Rule = (input: RuleInput) => RiskFinding[];
 const HUGE_DIFF_LINES = 5000;
 
 function isTestPath(path: string): boolean {
-  return (
-    /(^|\/)(tests?|__tests__|e2e)\//.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path) || /(^|\/)test_[^/]*\.py$/.test(path)
-  );
+  return classifyRole(path).value === "test";
 }
 
 const riskAreaRule: Rule = ({ files, areas }) => {
   const findings: RiskFinding[] = [];
   for (const file of files) {
-    for (const area of areas.filter((a) => pathInArea(file.path, a))) {
-      const neverEdit = area.rules.some((r) => r.kind === "never-edit") && file.status !== "added";
+    // A move touches both ends: taking a file out of an area counts as editing it.
+    const { path, oldPath } = file;
+    for (const area of areas.filter((a) => pathInArea(path, a) || (oldPath !== null && pathInArea(oldPath, a)))) {
+      const existed = file.status !== "added" && pathInArea(oldPath ?? path, area);
+      const neverEdit = existed && area.rules.some((r) => r.kind === "never-edit");
       const blocks = area.provenance === "user" && neverEdit;
       findings.push({
         severity: blocks ? "blocker" : "warning",
@@ -51,16 +54,56 @@ const riskAreaRule: Rule = ({ files, areas }) => {
   return findings;
 };
 
+/** `tests-first` and `max-files-per-change`; like every area rule, only user-declared areas block. */
+const areaLimitsRule: Rule = ({ files, areas, map }) => {
+  const findings: RiskFinding[] = [];
+  const nodes = new Map(map.files.map((f) => [f.path, f]));
+  const changedTests = files.filter((f) => isTestPath(f.path) && f.status !== "deleted").map((f) => f.path);
+  for (const area of areas) {
+    const severity = area.provenance === "user" ? ("blocker" as const) : ("warning" as const);
+    const touched = files.filter((f) => pathInArea(f.path, area) || (f.oldPath !== null && pathInArea(f.oldPath, area)));
+    const sources = touched.map((f) => f.path).filter((p) => !isTestPath(p));
+    for (const rule of area.rules) {
+      if (rule.kind === "max-files-per-change" && touched.length > rule.value) {
+        findings.push({
+          severity,
+          rule: rule.kind,
+          message: `${touched.length} files changed in risk area '${area.id}' (limit ${rule.value})`,
+          suggestion: `Split the change so each part touches at most ${rule.value} file(s) of '${area.id}'.`,
+        });
+      }
+      if (rule.kind !== "tests-first" || sources.length === 0) continue;
+      const tested = changedTests.some(
+        (t) =>
+          !nodes.has(t) || // newer than the map, so what it covers is unknown
+          pathInArea(t, area) ||
+          sources.some((s) => nodes.get(s)?.tests.includes(t) || nameMatchesSource(t, s)),
+      );
+      if (!tested) {
+        findings.push({
+          severity,
+          rule: rule.kind,
+          file: sources[0],
+          message: `Risk area '${area.id}' changed without a change to its tests`,
+          suggestion: "Write or extend a test for this change and stage it together with the source.",
+        });
+      }
+    }
+  }
+  return findings;
+};
+
 const testIntegrityRule: Rule = ({ files, contentRulesActive }) => {
   const findings: RiskFinding[] = [];
   for (const file of files) {
-    if (!isTestPath(file.path)) continue;
-    if (file.status === "deleted") {
+    const renamedAway = file.oldPath !== null && isTestPath(file.oldPath) && !isTestPath(file.path);
+    if (!isTestPath(file.path) && !renamedAway) continue;
+    if (file.status === "deleted" || renamedAway) {
       findings.push({
         severity: "blocker",
         rule: "test-deleted",
         file: file.path,
-        message: "Test file deleted",
+        message: renamedAway ? `Test file renamed so it no longer runs (was ${file.oldPath})` : "Test file deleted",
         suggestion: "Restore it and fix the source instead — or justify the deletion explicitly in your report.",
       });
     } else if (contentRulesActive && file.addedLines.some((l) => /\.(skip|only)\(|\bxit\(|\bxdescribe\(|pytest\.mark\.skip/.test(l))) {
@@ -189,7 +232,7 @@ const renameEditRule: Rule = ({ files }) => {
     }));
 };
 
-const RULES: Rule[] = [riskAreaRule, testIntegrityRule, diffSizeRule, lockfileRule, generatedPathRule, debugStatementRule, renameEditRule];
+const RULES: Rule[] = [riskAreaRule, areaLimitsRule, testIntegrityRule, diffSizeRule, lockfileRule, generatedPathRule, debugStatementRule, renameEditRule];
 const SEVERITY_ORDER = { blocker: 0, warning: 1, info: 2 } as const;
 
 export function riskCheck(files: ParsedDiffFile[], range: string, ctx: RiskContext): RiskReport {

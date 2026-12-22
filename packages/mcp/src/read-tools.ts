@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -7,6 +9,7 @@ import {
   effectiveRiskAreas,
   loadConfig,
   nameMatchesSource,
+  pathInArea,
   planVerify,
   promptDefs,
 } from "@iknowkungfu/core";
@@ -33,13 +36,8 @@ export function withState<A>(root: string, handler: Handler<A>): (args: A) => Pr
   };
 }
 
-function areaFor(path: string, areas: RiskArea[]): string | undefined {
-  return areas.find((a) =>
-    a.paths.some((glob) => {
-      const clean = glob.replace(/\/\*\*$/, "").replace(/\/\*$/, "");
-      return path === clean || path.startsWith(`${clean}/`);
-    }),
-  )?.id;
+function areaFor(file: string, areas: RiskArea[]): string | undefined {
+  return areas.find((a) => pathInArea(file, a))?.id;
 }
 
 export function registerReadTools(server: McpServer, root: string): void {
@@ -142,7 +140,7 @@ export function registerReadTools(server: McpServer, root: string): void {
           tests.push({ path: t, reason, for: file });
         }
       }
-      const plan = planVerify("changed", changed, state.manifest, state.map);
+      const plan = planVerify("changed", changed, state.manifest, state.map, (f) => existsSync(path.join(root, f)));
       return ok({ changed, tests, commands: plan.commands, uncovered: plan.uncovered, notes: plan.notes }, state);
     }),
   );
@@ -162,7 +160,6 @@ export function registerReadTools(server: McpServer, root: string): void {
 async function extractExports(root: string, file: string): Promise<string[]> {
   try {
     const { readFileSync } = await import("node:fs");
-    const path = await import("node:path");
     const content = readFileSync(path.join(root, ...file.split("/")), "utf8");
     const out = new Set<string>();
     if (/\.[cm]?[jt]sx?$/.test(file)) {
@@ -210,7 +207,7 @@ function registerPrompts(server: McpServer, root: string): void {
         messages: [
           {
             role: "user" as const,
-            content: { type: "text" as const, text: def.template.replace("{DESCRIPTION}", description) },
+            content: { type: "text" as const, text: def.template.replace("{DESCRIPTION}", () => description) },
           },
         ],
       }),

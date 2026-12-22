@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -30,7 +32,7 @@ export function registerActionTools(server: McpServer, root: string, opts: Actio
     withState(root, async ({ scope, files, timeoutSec }: { scope?: "changed" | "full" | "baseline"; files?: string[]; timeoutSec?: number }, state) => {
       const effectiveScope = scope ?? "changed";
       const changed = effectiveScope !== "changed" ? [] : files && files.length > 0 ? files : await changedFiles(root);
-      const plan = planVerify(effectiveScope, changed, state.manifest, state.map);
+      const plan = planVerify(effectiveScope, changed, state.manifest, state.map, (f) => existsSync(path.join(root, f)));
       const result = await runVerify(root, plan, { timeoutMs: (timeoutSec ?? 600) * 1000 });
       return ok({ ...result, notes: plan.notes }, state);
     }),
@@ -84,7 +86,10 @@ export function registerActionTools(server: McpServer, root: string, opts: Actio
           invalidateStaleCache();
           return { content: [{ type: "text" as const, text: stdout.trim() }] };
         } catch (e) {
-          const detail = (e as { stderr?: string; message?: string }).stderr || (e as Error).message;
+          const failed = e as { stdout?: string; stderr?: string; message: string };
+        // With --json the CLI reports its error on stdout.
+        const reported = failed.stdout?.match(/"message":("(?:[^"\\]|\\.)*")/)?.[1];
+        const detail = reported ? (JSON.parse(reported) as string) : failed.stderr || failed.message;
           return err({ code: "env", message: `refresh failed: ${detail.split("\n")[0]}`, fix: "Run `iknowkungfu refresh` in a terminal to see full output." });
         }
       },

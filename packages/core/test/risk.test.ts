@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "@iknowkungfu/schemas";
-import { buildMap, riskCheck, scan, type ParsedDiffFile } from "@iknowkungfu/core";
+import { buildMap, pathInArea, riskCheck, scan, type ParsedDiffFile } from "@iknowkungfu/core";
 import { fixture } from "./util";
 
 const root = fixture("nextjs-pnpm");
@@ -40,9 +40,40 @@ describe("risk rules", () => {
   });
 
   it("user risk area touched → warning with the area id in the message", () => {
-    const report = rules([diffFile({ path: "src/lib/payments/stripe.ts" })]);
+    const report = rules([diffFile({ path: "src/lib/payments/stripe.ts" }), diffFile({ path: "tests/stripe.test.ts", status: "added" })]);
     expect(report.verdict).toBe("warnings");
     expect(report.findings[0]?.message).toContain("payments");
+  });
+
+  it("tests-first area changed without its tests → blocker, also with only an unrelated test", () => {
+    const source = diffFile({ path: "src/lib/payments/stripe.ts" });
+    expect(rules([source]).findings[0]).toMatchObject({ rule: "tests-first", severity: "blocker" });
+    expect(rules([source, diffFile({ path: "tests/lib/cart.test.ts" })]).verdict).toBe("blocked");
+  });
+
+  it("max-files-per-change → blocker past the limit", () => {
+    const area = { id: "a", paths: ["src/a/**"], reason: "r", rules: [{ kind: "max-files-per-change", value: 1 }] };
+    const limited = { map, config: parseConfig({ riskAreas: [area] }) };
+    const files = [diffFile({ path: "src/a/x.ts" }), diffFile({ path: "src/a/y.ts" })];
+    expect(riskCheck(files, "staged", limited).verdict).toBe("blocked");
+    expect(riskCheck(files.slice(1), "staged", limited).verdict).toBe("warnings");
+  });
+
+  it("moving a file out of a never-edit area, or a test out of the suite → blocker", () => {
+    const moved = rules([diffFile({ path: "src/x.sql", oldPath: "src/db/migrations/0001_init.sql", status: "renamed" })]);
+    expect(moved.findings[0]).toMatchObject({ rule: "never-edit", severity: "blocker" });
+    const parked = rules([diffFile({ path: "old/cart.ts", oldPath: "tests/lib/cart.test.ts", status: "renamed" })]);
+    expect(parked.findings[0]).toMatchObject({ rule: "test-deleted", severity: "blocker" });
+  });
+
+  it("area paths are real globs; route-folder brackets stay literal", () => {
+    const area = (glob: string) => ({ id: "a", paths: [glob], reason: "r", provenance: "user" as const, rules: [] });
+    expect(pathInArea("db/x/q.sql", area("**/*.sql"))).toBe(true);
+    expect(pathInArea("q.sql", area("**/*.{sql,prisma}"))).toBe(true);
+    expect(pathInArea("src/auth/deep/x.ts", area("**/auth/**"))).toBe(true);
+    expect(pathInArea("src/app/[id]/(shop)/p.tsx", area("src/app/[id]/(shop)/**"))).toBe(true);
+    expect(pathInArea("src/payments2/x.ts", area("src/payments/**"))).toBe(false);
+    expect(pathInArea("src/q.sqlx", area("**/*.sql"))).toBe(false);
   });
 
   it("test deleted → blocker; .skip added → warning", () => {

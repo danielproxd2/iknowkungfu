@@ -31,7 +31,7 @@ export class BlockCorruptionError extends Error {
     readonly path: string,
     detail: string,
   ) {
-    super(`corrupted rh marker blocks in ${path}: ${detail}`);
+    super(`corrupted kungfu marker blocks in ${path}: ${detail}`);
     this.name = "BlockCorruptionError";
   }
 }
@@ -54,13 +54,18 @@ function renderBlock(b: ArtifactBlock): string {
   return `<!-- kungfu:begin id=${b.id} inputs=${b.inputs} -->\n${b.content}\n${END}`;
 }
 
+/** Windows checkouts may carry CRLF. Markers match either way and user lines keep their own ending. */
+const bare = (line: string): string => line.replace(/\r$/, "");
+const usesCrlf = (content: string): boolean => content.includes("\r\n");
+const withEol = (text: string, crlf: boolean): string => (crlf ? `${text.replace(/\n/g, "\r\n")}\r` : text);
+
 type Segment = { kind: "text"; lines: string[] } | { kind: "block"; id: string; inputs: string; lines: string[] };
 
 function parseSegments(path: string, content: string): Segment[] {
   const segments: Segment[] = [];
   let current: Segment = { kind: "text", lines: [] };
   for (const line of content.split("\n")) {
-    const begin = line.match(BEGIN_RE);
+    const begin = bare(line).match(BEGIN_RE);
     if (begin) {
       if (current.kind === "block") throw new BlockCorruptionError(path, `nested begin for id=${begin[1]}`);
       segments.push(current);
@@ -73,7 +78,7 @@ function parseSegments(path: string, content: string): Segment[] {
       current = { kind: "text", lines: [] };
       continue;
     }
-    current.lines.push(line);
+    current.lines.push(current.kind === "block" ? bare(line) : line);
   }
   if (current.kind === "block") throw new BlockCorruptionError(path, `kungfu:begin id=${current.id} never closed`);
   segments.push(current);
@@ -100,6 +105,8 @@ export function mergeArtifact(
   if (artifact.ownership === "owned-verbatim") return artifact.verbatim ?? "";
   if (existing === null) return freshRender(artifact);
   const segments = parseSegments(artifact.path, existing);
+  const crlf = usesCrlf(existing);
+  const render = (b: ArtifactBlock): string => withEol(renderBlock(b), crlf);
   const wanted = new Map(artifact.blocks.map((b) => [b.id, b]));
   const emitted = new Set<string>();
   const out: string[] = [];
@@ -107,47 +114,61 @@ export function mergeArtifact(
   for (const seg of segments) {
     if (seg.kind === "text") {
       for (const line of seg.lines) {
-        if (HEADER_RE.test(line) && artifact.ownership === "managed-file") out.push(fileHeader());
+        if (HEADER_RE.test(bare(line)) && artifact.ownership === "managed-file") out.push(withEol(fileHeader(), crlf));
         else out.push(line);
       }
       continue;
     }
     const next = wanted.get(seg.id);
     if (!next) {
-      if (artifact.ownership === "managed-blocks") out.push(renderBlock({ id: seg.id, inputs: seg.inputs, content: seg.lines.join("\n") }));
+      if (artifact.ownership === "managed-blocks") out.push(render({ id: seg.id, inputs: seg.inputs, content: seg.lines.join("\n") }));
       continue; // managed-file: stale block dropped
     }
     emitted.add(seg.id);
     const keepExistingBody = seg.inputs === next.inputs && !opts.forceBlocks;
-    out.push(keepExistingBody ? renderBlock({ ...next, content: seg.lines.join("\n") }) : renderBlock(next));
+    out.push(render(keepExistingBody ? { ...next, content: seg.lines.join("\n") } : next));
   }
   for (const b of artifact.blocks) {
-    if (!emitted.has(b.id)) out.push(renderBlock(b));
+    if (!emitted.has(b.id)) out.push(render(b));
   }
   let joined = out.join("\n");
   if (!joined.endsWith("\n")) joined += "\n";
   return joined;
 }
 
-/** Remove one rh block from a file; returns null when nothing meaningful remains. */
+/** Remove one kungfu block from a file; returns null when nothing meaningful remains. */
 export function removeBlock(path: string, content: string, id: string): string | null {
   const segments = parseSegments(path, content);
+  const crlf = usesCrlf(content);
   const kept: string[] = [];
   for (const seg of segments) {
     if (seg.kind === "block") {
       if (seg.id === id) continue;
-      kept.push(renderBlock({ id: seg.id, inputs: seg.inputs, content: seg.lines.join("\n") }));
+      kept.push(withEol(renderBlock({ id: seg.id, inputs: seg.inputs, content: seg.lines.join("\n") }), crlf));
     } else {
-      kept.push(seg.lines.filter((l) => !HEADER_RE.test(l)).join("\n"));
+      kept.push(seg.lines.filter((l) => !HEADER_RE.test(bare(l))).join("\n"));
     }
   }
-  const joined = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return joined === "" ? null : `${joined}\n`;
+  const joined = kept.join("\n").replace(/(?:\r?\n){3,}/g, crlf ? "\r\n\r\n" : "\n\n").trim();
+  return joined === "" ? null : `${joined}${crlf ? "\r\n" : "\n"}`;
+}
+
+/**
+ * Rebuild a shared file whose markers are broken. We can no longer tell where our block ended, so only
+ * marker lines and lines we generated ourselves are dropped; everything else is the user's and stays.
+ */
+export function repairArtifact(existing: string, artifact: GeneratedArtifact): string {
+  const ours = new Set(artifact.blocks.flatMap((b) => b.content.split("\n")).filter((l) => l.trim() !== ""));
+  const kept = existing.split("\n").filter((raw) => {
+    const line = bare(raw);
+    return !BEGIN_RE.test(line) && line.trim() !== END && !HEADER_RE.test(line) && !ours.has(line);
+  });
+  return mergeArtifact(kept.join("\n"), artifact);
 }
 
 /** Which block ids would be rewritten (used by refresh --check and reporting). */
 export function staleBlockIds(existing: string | null, artifact: GeneratedArtifact): string[] {
-  if (artifact.ownership === "owned-verbatim") return existing === (artifact.verbatim ?? "") ? [] : ["content"];
+  if (artifact.ownership === "owned-verbatim") return existing?.replaceAll("\r\n", "\n") === (artifact.verbatim ?? "") ? [] : ["content"];
   if (existing === null) return artifact.blocks.map((b) => b.id);
   let segments: Segment[];
   try {

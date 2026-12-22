@@ -8,6 +8,16 @@
 - **Fix (Codex):** the Codex skill is now written to `.agents/skills/iknowkungfu/`, where Codex looks for repo skills. `refresh` and `adapt` remove the old generated copy in `.codex/skills/iknowkungfu/`.
 - **Fix:** a command detected from a Makefile or justfile now beats one that was only inferred, for example `make test` over a guessed `pytest`.
 - **Fix:** the npm package now includes the README and license.
+- **Security:** changed file names are quoted before they reach the shell. A crafted test file name could run commands during `verify`.
+- **Security:** nothing is written through a link that points outside the repo, and `risk --range` no longer accepts git options.
+- **Fix:** `refresh --force` keeps your own text when it repairs broken markers in `AGENTS.md`, `CLAUDE.md` or `copilot-instructions.md`. It used to replace the whole file.
+- **Fix (Windows):** files checked out with CRLF line endings are no longer reported as corrupted.
+- **Fix (`risk`):** deleted tests and protected files are caught whatever your git diff settings, with accents or spaces in names, and when a file is moved.
+- **Fix (`risk`):** `tests-first` and `max-files-per-change` now block, as documented, and risk-area paths accept real globs such as `**/*.sql`. Both were silently ignored.
+- **Fix (`verify`):** new files in new folders are seen, deleted tests are not run, output containing "command not found" is not mistaken for a missing tool, and stopping `verify` also stops the tests.
+- **Fix (import map):** follows the default Next.js `tsconfig.json` aliases, `./x.js` imports of TypeScript files, CommonJS `require`, and Python `src/` layouts and submodule imports.
+- **Fix (commands):** `lint-fix` works with npm, single-file runs work with Jest and route folders like `(shop)`, and the `npm init` placeholder is no longer listed as a test command.
+- **Fix:** `CLAUDE.md` linked to `AGENTS.md` no longer gets an import of itself.
 
 ## 1.1.0 — 2026-07-07
 

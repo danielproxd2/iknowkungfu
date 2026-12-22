@@ -8,11 +8,34 @@ export interface DocContext {
   config: HarnessConfig;
 }
 
-/** Glob-lite match: supports trailing "/**" and exact prefixes — enough for risk-area paths. */
+const globCache = new Map<string, RegExp>();
+
+/** `**`, `*`, `?` and `{a,b}`. Brackets and parentheses are literal: they are route folders in Next.js. */
+function globToRegExp(glob: string): RegExp {
+  const cached = globCache.get(glob);
+  if (cached) return cached;
+  const braces = /^[^{}]*(?:\{[^{}]*\}[^{}]*)*$/.test(glob);
+  let inBrace = false;
+  const source = glob.replace(/\*\*\/|\*\*|[\s\S]/g, (t) => {
+    if (t === "**/") return "(?:.*/)?";
+    if (t === "**") return ".*";
+    if (t === "*") return "[^/]*";
+    if (t === "?") return "[^/]";
+    if (braces && t === "{") return (inBrace = true), "(?:";
+    if (braces && t === "}") return (inBrace = false), ")";
+    if (inBrace && t === ",") return "|";
+    return t.replace(/[.+^$()|[\]{}\\]/g, "\\$&");
+  });
+  const re = new RegExp(`^${source}(?:/.*)?$`);
+  globCache.set(glob, re);
+  return re;
+}
+
+/** A path matches an area when a glob matches it or one of its parent directories. */
 export function pathInArea(path: string, area: RiskArea): boolean {
   return area.paths.some((glob) => {
-    const clean = glob.replace(/\/\*\*$/, "").replace(/\/\*$/, "").replace(/\/$/, "");
-    return path === clean || path.startsWith(`${clean}/`);
+    const clean = glob.replace(/^\.\//, "").replace(/\/\*{0,2}$/, "");
+    return path === clean || path.startsWith(`${clean}/`) || globToRegExp(clean).test(path);
   });
 }
 

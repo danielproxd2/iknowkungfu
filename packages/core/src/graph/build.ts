@@ -53,9 +53,7 @@ export async function buildMap(root: string, manifest: RepoManifest, opts: Build
         .map((spec) => resolveJsImport(index, node.path, spec, aliases))
         .filter((t): t is string => t !== null);
     } else if (isPyFile(node.path)) {
-      targets = pyImportSpecifiers(content)
-        .map((imp) => resolvePyImport(index, node.path, imp.module))
-        .filter((t): t is string => t !== null);
+      targets = pyImportSpecifiers(content).flatMap((imp) => resolvePyImport(index, node.path, imp));
     }
     node.imports = [...new Set(targets)].filter((t) => t !== node.path && nodes.has(t)).sort();
   }

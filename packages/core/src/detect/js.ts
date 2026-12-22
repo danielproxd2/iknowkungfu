@@ -70,9 +70,9 @@ function execTool(pm: Pm, tool: string): string {
   return `${prefix[pm]} ${tool}`;
 }
 
-/** Args appended to the "test" script reach the runner directly, except npm which needs `--`. */
-function testFileCommand(pm: Pm, testCommand: string): string {
-  return pm === "npm" ? `${testCommand} -- {file}` : `${testCommand} {file}`;
+/** Args after a script reach the tool directly, except with npm, which needs `--`. */
+function withArgs(pm: Pm, command: string, args: string): string {
+  return pm === "npm" ? `${command} -- ${args}` : `${command} ${args}`;
 }
 
 export function detectJs(index: FileIndex, warnings: string[]): StackDetection {
@@ -139,6 +139,7 @@ export function detectJs(index: FileIndex, warnings: string[]): StackDetection {
   const scripts = (pkg.scripts ?? {}) as Record<string, unknown>;
   for (const [script, kind] of SCRIPT_KINDS) {
     if (typeof scripts[script] !== "string") continue;
+    if (/no test specified/.test(scripts[script])) continue; // the placeholder from `npm init` always fails
     const notes =
       kind === "test-e2e" && "@playwright/test" in deps ? "playwright: may need dev server running" : undefined;
     add({ kind, command: runScript(pm, script), provenance: "detected", source: `package.json#scripts.${script}`, notes });
@@ -146,10 +147,13 @@ export function detectJs(index: FileIndex, warnings: string[]): StackDetection {
 
   // Synthesized (inferred) commands.
   const testCmd = commands.find((c) => c.kind === "test");
+  // Jest reads a bare path as a regular expression, which breaks on folders like (shop) or [id].
+  const testScript = scripts[testCmd?.source.split("#scripts.")[1] ?? ""];
+  const usesJest = typeof testScript === "string" && /\bjest\b/.test(testScript);
   if (testCmd && ("vitest" in deps || "jest" in deps)) {
     add({
       kind: "test-file",
-      command: testFileCommand(pm, testCmd.command),
+      command: withArgs(pm, testCmd.command, usesJest ? "--runTestsByPath {file}" : "{file}"),
       provenance: "inferred",
       source: "heuristic:test-runner-accepts-file-arg",
     });
@@ -166,7 +170,7 @@ export function detectJs(index: FileIndex, warnings: string[]): StackDetection {
   if (lintCmd && !seenKinds.has("lint-fix") && "eslint" in deps) {
     add({
       kind: "lint-fix",
-      command: `${lintCmd.command} --fix`,
+      command: withArgs(pm, lintCmd.command, "--fix"),
       provenance: "inferred",
       source: "heuristic:eslint-supports-fix",
     });

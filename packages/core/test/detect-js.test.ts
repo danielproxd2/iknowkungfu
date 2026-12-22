@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseManifest } from "@iknowkungfu/schemas";
 import { scan } from "@iknowkungfu/core";
-import { fixture } from "./util";
+import { fixture, tempRepo } from "./util";
 
 const manifest = parseManifest(await scan(fixture("nextjs-pnpm"), { now: new Date(0) }));
 const commands = manifest.commands.commands;
@@ -71,5 +71,22 @@ describe("detect: nextjs-pnpm fixture", () => {
 
   it("is not a monorepo", () => {
     expect(manifest.stack.monorepo).toBeNull();
+  });
+});
+
+describe("detectJs: commands that really work", () => {
+  const commandsOf = async (pkg: object) => {
+    const manifest = await scan(tempRepo({ "package.json": JSON.stringify(pkg) }), { now: new Date(0) });
+    return Object.fromEntries(manifest.commands.commands.map((c) => [c.kind, c.command]));
+  };
+
+  it("npm lint-fix passes --fix through, and jest gets exact paths", async () => {
+    const commands = await commandsOf({ scripts: { test: "jest", lint: "eslint ." }, devDependencies: { jest: "30", eslint: "9" } });
+    expect(commands["lint-fix"]).toBe("npm run lint -- --fix");
+    expect(commands["test-file"]).toBe("npm test -- --runTestsByPath {file}");
+  });
+
+  it("ignores the placeholder test script from npm init", async () => {
+    expect(await commandsOf({ scripts: { test: 'echo "Error: no test specified" && exit 1' } })).not.toHaveProperty("test");
   });
 });

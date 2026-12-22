@@ -10,16 +10,16 @@ function cheapChecks(ctx: DocContext): string[] {
   return kinds.map((k) => byKind.get(k)).filter((c): c is string => c !== undefined);
 }
 
-export function neverEditPaths(ctx: DocContext): string[] {
-  const paths = new Set<string>([".iknowkungfu/ (generated)"]);
+function neverEditPaths(ctx: DocContext): Array<[path: string, reason: string]> {
+  const paths = new Map<string, string>([[".iknowkungfu/", "generated"]]);
   for (const area of ctx.config.riskAreas) {
-    if (area.rules.some((r) => r.kind === "never-edit")) for (const p of area.paths) paths.add(`${p} (${area.reason})`);
+    if (area.rules.some((r) => r.kind === "never-edit")) for (const p of area.paths) paths.set(p, area.reason);
   }
   for (const dir of ctx.map.directories) {
-    if (dir.role.value === "migration") paths.add(`${dir.path}/ (append-only migrations)`);
-    if (dir.role.value === "generated") paths.add(`${dir.path}/ (generated)`);
+    if (dir.role.value === "migration") paths.set(`${dir.path}/`, "append-only migrations");
+    if (dir.role.value === "generated") paths.set(`${dir.path}/`, "generated");
   }
-  return [...paths].sort();
+  return [...paths].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
 function loopBlock(ctx: DocContext): ArtifactBlock {
@@ -41,7 +41,7 @@ function rulesBlock(ctx: DocContext): ArtifactBlock {
   const never = neverEditPaths(ctx);
   const content = [
     "## Hard rules",
-    ...never.map((p) => `- Never edit: \`${p.split(" ")[0]}\` — ${p.slice(p.indexOf("(") + 1, -1)}`),
+    ...never.map(([p, reason]) => `- Never edit: \`${p}\` — ${reason}`),
     "- Never delete or skip a test to make verification pass.",
     "- A command not listed in PROJECT_CONTEXT.md § Commands is a command you must not guess.",
     "- Facts tagged `⚠ inferred` or `🤖 llm` need verification before you rely on them; untagged facts are parsed from config — trust them.",

@@ -1,4 +1,7 @@
 import type { ProjectMap, RepoManifest } from "@iknowkungfu/schemas";
+import { classifyRole } from "../graph/roles";
+import { isManagedPath } from "../managed";
+import { fillFile } from "./shell";
 
 export type VerifyScope = "changed" | "full" | "baseline";
 
@@ -15,10 +18,14 @@ const MAX_SCOPED_TESTS = 10;
 
 export function planVerify(
   scope: VerifyScope,
-  changed: string[],
+  allChanged: string[],
   manifest: RepoManifest,
   map: ProjectMap,
+  /** Whether a changed file is still on disk (deleted tests cannot be run). */
+  exists: (file: string) => boolean = () => true,
 ): VerifyPlan {
+  // Our own output (e.g. right after `refresh`) needs no tests.
+  const changed = allChanged.filter((f) => !isManagedPath(f));
   const byKind = new Map(manifest.commands.commands.map((c) => [c.kind, c.command]));
   const commands: string[] = [];
   const notes: string[] = [];
@@ -46,19 +53,19 @@ export function planVerify(
 
   for (const file of changed) {
     const node = nodes.get(file);
-    if (!node) {
-      // Unknown to the map (new file, or a tracked input like package.json) → be conservative.
-      if (/\.(json|yaml|yml|toml|lock)$/.test(file)) needFull = true;
+    const role = node?.role.value ?? classifyRole(file).value;
+    // Unknown to the map (a file newer than the last scan) → be conservative.
+    if (!node && /\.(json|yaml|yml|toml|lock)$/.test(file)) needFull = true;
+    if (role === "test") {
+      if (exists(file)) coveringTests.add(file);
+      else needFull = true;
       continue;
     }
-    if (node.role.value === "test") {
-      coveringTests.add(node.path);
-      continue;
-    }
-    if (!CODE_ROLES.has(node.role.value)) continue;
-    if (node.role.value === "data-model") needFull = true;
-    if (node.tests.length === 0) uncovered.push(file);
-    for (const t of node.tests) coveringTests.add(t);
+    if (!CODE_ROLES.has(role)) continue;
+    if (role === "data-model" || !exists(file)) needFull = true;
+    const tests = (node?.tests ?? []).filter(exists);
+    if (tests.length === 0 && exists(file)) uncovered.push(file);
+    for (const t of tests) coveringTests.add(t);
   }
 
   const testFile = byKind.get("test-file");
@@ -66,7 +73,7 @@ export function planVerify(
   if (changed.length === 0) {
     notes.push("no changes detected — running cheap checks only");
   } else if (testFile && coveringTests.size > 0 && coveringTests.size <= MAX_SCOPED_TESTS) {
-    for (const t of [...coveringTests].sort()) commands.push(testFile.replace("{file}", t));
+    for (const t of [...coveringTests].sort()) commands.push(fillFile(testFile, t));
     if (needFull || uncovered.length > 0) needFull = true;
   } else {
     needFull = true;

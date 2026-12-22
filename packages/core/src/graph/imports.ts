@@ -15,6 +15,8 @@ export function initImportParser(): Promise<void> {
   return lexerReady;
 }
 
+const REQUIRE_RE = /\brequire\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+
 const JS_IMPORT_RE =
   /(?:^|\n)\s*(?:import|export)\s+(?:[^;'"]+?\s+from\s+)?['"]([^'"\n]+)['"]|require\(\s*['"]([^'"\n]+)['"]\s*\)|import\(\s*['"]([^'"\n]+)['"]\s*\)/g;
 
@@ -24,6 +26,7 @@ export function jsImportSpecifiers(source: string): string[] {
     const [imports] = lexerParse(source);
     const out: string[] = [];
     for (const imp of imports) if (imp.n) out.push(imp.n);
+    for (const m of source.matchAll(REQUIRE_RE)) out.push(m[1]!); // CommonJS parses fine but the lexer skips it
     return out;
   } catch {
     const out: string[] = [];
@@ -38,23 +41,23 @@ export function jsImportSpecifiers(source: string): string[] {
 export interface PyImport {
   /** Dotted module ("app.models"); relative imports keep leading dots (".db", "..core.x"). */
   module: string;
+  /** Names after `import` in a from-import; each may itself be a submodule. */
+  names: string[];
 }
+
+const splitNames = (list: string): string[] =>
+  list
+    .replace(/#.*$/gm, "")
+    .split(",")
+    .map((part) => part.trim().split(/\s+as\s+/)[0]!)
+    .filter((name) => /^[\w.]+$/.test(name));
 
 export function pyImportSpecifiers(source: string): PyImport[] {
   const out: PyImport[] = [];
-  for (const line of source.split(/\r?\n/)) {
-    const from = line.match(/^\s*from\s+([\w.]+)\s+import\b/);
-    if (from?.[1]) {
-      out.push({ module: from[1] });
-      continue;
-    }
-    const plain = line.match(/^\s*import\s+([\w.,\s]+)/);
-    if (plain?.[1]) {
-      for (const part of plain[1].split(",")) {
-        const mod = part.trim().split(/\s+as\s+/)[0];
-        if (mod) out.push({ module: mod });
-      }
-    }
+  const re = /^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b[ \t]*(?:\(([^)]*)\)|([^\r\n]*))|import[ \t]+([^\r\n]+))/gm;
+  for (const m of source.matchAll(re)) {
+    if (m[1]) out.push({ module: m[1], names: splitNames(m[2] ?? m[3] ?? "") });
+    else for (const module of splitNames(m[4] ?? "")) out.push({ module, names: [] });
   }
   return out;
 }

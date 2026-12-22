@@ -4,6 +4,7 @@ import {
   HarnessError,
   generateDocs,
   mergeArtifact,
+  repairArtifact,
   staleBlockIds,
   type GeneratedArtifact,
 } from "@iknowkungfu/core";
@@ -32,11 +33,12 @@ export function writeArtifacts(
     } catch (err) {
       if (!(err instanceof BlockCorruptionError)) throw err;
       if (!opts.force) {
-        throw new HarnessError("findings", err.message, `Run with --force to rewrite ${artifact.path} cleanly.`);
+        throw new HarnessError("findings", err.message, "Run `iknowkungfu refresh --force` to rebuild the generated blocks.");
       }
-      // Repair path: markers are unrecoverable — rebuild the file from scratch.
+      // Markers are unrecoverable. Our own docs are rebuilt from scratch; shared files keep the user's text.
       refreshed = artifact.blocks.map((b) => b.id);
-      content = mergeArtifact(null, artifact);
+      content =
+        existing !== null && artifact.ownership === "managed-blocks" ? repairArtifact(existing, artifact) : mergeArtifact(null, artifact);
     }
     const result = writeManaged(root, artifact.path, content, { dryRun: opts.dryRun });
     reports.push({

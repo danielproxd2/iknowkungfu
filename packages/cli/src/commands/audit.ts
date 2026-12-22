@@ -8,9 +8,9 @@ import {
   mergeArtifact,
   staleBlockIds,
 } from "@iknowkungfu/core";
-import { adapterArtifact } from "@iknowkungfu/adapters";
 import { globalOpts } from "../context";
 import { requireContext } from "./adapt";
+import { clientArtifacts } from "../pipeline";
 import { readRepoFile } from "../write";
 
 interface AuditFinding {
@@ -42,7 +42,7 @@ export function registerAudit(program: Command): void {
       // 3. Marker integrity + per-block staleness + budgets for docs and shims.
       const artifacts = [
         ...generateDocs(ctx.name, ctx.manifest, ctx.map, ctx.config),
-        ...ctx.config.clients.map((c) => adapterArtifact(c, ctx)),
+        ...clientArtifacts(g.root, ctx, ctx.config.clients),
       ];
       for (const artifact of artifacts) {
         const existing = readRepoFile(g.root, artifact.path);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMap } from "@iknowkungfu/schemas";
 import { buildMap, scan } from "@iknowkungfu/core";
-import { fixture } from "./util";
+import { fixture, tempRepo } from "./util";
 
 const nextRoot = fixture("nextjs-pnpm");
 const nextManifest = await scan(nextRoot, { now: new Date(0) });
@@ -86,5 +86,45 @@ describe("graph: python (fastapi fixture)", () => {
     expect(pyMap.entrypoints.map((e) => e.value)).toContainEqual(
       expect.objectContaining({ path: "app/main.py", kind: "api", how: "uvicorn app.main:app" }),
     );
+  });
+});
+
+describe("graph: import styles", () => {
+  const importsOf = async (files: Record<string, string>, file: string) => {
+    const root = tempRepo(files);
+    const map = await buildMap(root, await scan(root, { now: new Date(0) }));
+    return map.files.find((f) => f.path === file)?.imports;
+  };
+
+  it("keeps aliases when tsconfig globs look like comments", async () => {
+    const tsconfig = `{
+      // the default Next.js shape
+      "compilerOptions": { "paths": { "@/*": ["./src/*"] }, },
+      "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
+    }`;
+    const files = { "tsconfig.json": tsconfig, "src/lib/x.ts": "export const x = 1;", "src/p.ts": 'import { x } from "@/lib/x"; x;' };
+    expect(await importsOf(files, "src/p.ts")).toEqual(["src/lib/x.ts"]);
+  });
+
+  it("maps ./a.js to a.ts (TypeScript ESM)", async () => {
+    const files = { "src/a.ts": "export const a = 1;", "src/b.ts": 'import { a } from "./a.js"; a;' };
+    expect(await importsOf(files, "src/b.ts")).toEqual(["src/a.ts"]);
+  });
+
+  it("follows CommonJS require", async () => {
+    const files = { "src/a.js": "module.exports = 1;", "src/b.js": 'const a = require("./a"); module.exports = a;' };
+    expect(await importsOf(files, "src/b.js")).toEqual(["src/a.js"]);
+  });
+
+  it("follows Python submodule imports in a src layout", async () => {
+    const files = {
+      "src/pkg/__init__.py": "",
+      "src/pkg/core.py": "x = 1\n",
+      "src/pkg/util.py": "y = 1\n",
+      "src/pkg/api.py": "from . import core\n",
+      "tests/test_all.py": "from pkg import (\n    core,  # why, though\n    util as u,\n)\nfrom pkg.api import core as c\n",
+    };
+    expect(await importsOf(files, "src/pkg/api.py")).toEqual(["src/pkg/core.py"]);
+    expect(await importsOf(files, "tests/test_all.py")).toEqual(["src/pkg/api.py", "src/pkg/core.py", "src/pkg/util.py"]);
   });
 });

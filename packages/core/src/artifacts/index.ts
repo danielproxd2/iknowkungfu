@@ -14,6 +14,7 @@ export {
   fileHeader,
   mergeArtifact,
   removeBlock,
+  repairArtifact,
   staleBlockIds,
   type ArtifactBlock,
   type GeneratedArtifact,

@@ -36,12 +36,12 @@ The only file you edit by hand. Every field is optional — an empty or absent c
 
 ### Risk areas
 
-Each area: `id`, `paths` (globs), `reason` (shown to agents), and optional `rules`:
+Each area: `id`, `paths` (globs with `**`, `*`, `?` and `{a,b}`; a folder covers everything inside it), `reason` (shown to agents), and optional `rules`:
 
 | Rule | Effect in `risk` / `risk_check_diff` |
 |---|---|
 | `tests-first` | Touching the area without touching its tests is a blocker |
-| `never-edit` | Any edit in the area is a blocker |
+| `never-edit` | Editing, deleting or moving an existing file in the area is a blocker; new files are allowed |
 | `max-files-per-change` (`value`) | More than `value` files changed in the area is a blocker |
 | `flag-in-report` | Not blocking — always surfaces the touch in the report |
 

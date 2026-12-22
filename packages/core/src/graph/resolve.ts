@@ -1,5 +1,5 @@
 import type { FileIndex } from "../fsindex";
-import { JS_EXTS } from "./imports";
+import { JS_EXTS, type PyImport } from "./imports";
 
 const INDEX_SUFFIXES = JS_EXTS.map((e) => `/index${e}`);
 
@@ -32,7 +32,10 @@ export function parseTsconfigAliases(index: FileIndex): JsAliases {
   try {
     // tsconfig is JSONC — strip comments and trailing commas leniently.
     json = JSON.parse(
-      raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"),
+      // Strings are matched first so globs like "@/*" and "**/*.ts" are not taken for comments.
+      raw
+        .replace(/("(?:[^"\\]|\\.)*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str?: string) => str ?? "")
+        .replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, str?: string) => str ?? ""),
     );
   } catch {
     return { entries: [] };
@@ -58,6 +61,12 @@ export function parseTsconfigAliases(index: FileIndex): JsAliases {
 
 function tryFile(index: FileIndex, candidate: string): string | null {
   if (index.has(candidate)) return candidate;
+  // TypeScript ESM imports name the compiled file: "./cart.js" means cart.ts.
+  const compiled = candidate.match(/^(.*)\.([cm]?)js(x?)$/);
+  if (compiled) {
+    const [, base, module, jsx] = compiled;
+    for (const ext of jsx ? ["tsx"] : module ? [`${module}ts`] : ["ts", "tsx"]) if (index.has(`${base}.${ext}`)) return `${base}.${ext}`;
+  }
   for (const ext of JS_EXTS) if (index.has(candidate + ext)) return candidate + ext;
   for (const suffix of INDEX_SUFFIXES) if (index.has(candidate + suffix)) return candidate + suffix;
   return null;
@@ -80,24 +89,38 @@ export function resolveJsImport(index: FileIndex, fromFile: string, spec: string
   return null;
 }
 
-/** Resolve a Python dotted module to a repo file; relative dots resolve against the importer. */
-export function resolvePyImport(index: FileIndex, fromFile: string, module: string): string | null {
-  let baseParts: string[];
-  let dotted = module;
-  const rel = module.match(/^(\.+)(.*)$/);
-  if (rel) {
-    const ups = rel[1]!.length - 1;
-    dotted = rel[2] ?? "";
-    let dir = posixDirname(fromFile);
-    for (let i = 0; i < ups; i++) dir = posixDirname(dir);
-    baseParts = dir === "" ? [] : dir.split("/");
-  } else {
-    baseParts = [];
-  }
-  const modParts = dotted === "" ? [] : dotted.split(".");
-  const full = [...baseParts, ...modParts].join("/");
+function pyModule(index: FileIndex, dir: string, parts: string[]): string | null {
+  const full = [dir, ...parts].filter(Boolean).join("/");
   if (full === "") return null;
-  if (index.has(`${full}.py`)) return `${full}.py`;
-  if (index.has(`${full}/__init__.py`)) return `${full}/__init__.py`;
-  return null;
+  if (parts.length > 0 && index.has(`${full}.py`)) return `${full}.py`;
+  return index.has(`${full}/__init__.py`) ? `${full}/__init__.py` : null;
+}
+
+/** Folders Python would search from this file: its nearest non-package parents, then a `src/` layout. */
+function pySearchRoots(index: FileIndex, fromFile: string): string[] {
+  const roots: string[] = [];
+  for (let dir = posixDirname(fromFile); dir !== ""; dir = posixDirname(dir)) if (!index.has(`${dir}/__init__.py`)) roots.push(dir);
+  return [...roots, "", "src"];
+}
+
+/** Resolve one Python import to repo files; relative dots resolve against the importer. */
+export function resolvePyImport(index: FileIndex, fromFile: string, imp: PyImport): string[] {
+  const [, dots = "", dotted = ""] = imp.module.match(/^(\.*)(.*)$/) ?? [];
+  const parts = dotted === "" ? [] : dotted.split(".");
+  let roots: string[];
+  if (dots === "") roots = pySearchRoots(index, fromFile);
+  else {
+    let dir = posixDirname(fromFile);
+    for (let i = 1; i < dots.length; i++) dir = posixDirname(dir);
+    roots = [dir];
+  }
+  for (const dir of roots) {
+    // `from pkg import mod` may name a submodule; anything else lives in pkg itself.
+    const submodules = imp.names.map((name) => pyModule(index, dir, [...parts, name]));
+    const own = pyModule(index, dir, parts);
+    const hits = submodules.filter((f): f is string => f !== null);
+    if (own && hits.length < Math.max(1, imp.names.length)) hits.push(own);
+    if (hits.length > 0) return hits;
+  }
+  return [];
 }

@@ -28,7 +28,8 @@ const RULES: RoleRule[] = [
       /(^|\/)(tests?|__tests__|e2e)\//.test(p) ||
       /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ||
       /(^|\/)test_[^/]*\.py$/.test(p) ||
-      /_test\.py$/.test(p),
+      /_test\.(py|go|rb)$/.test(p) ||
+      /_spec\.rb$/.test(p),
   },
   { role: "migration", source: "pattern:migrations-dir", test: (p) => /(^|\/)migrations?\//.test(p) },
   { role: "generated", source: "pattern:generated", test: (p) => /\.(min\.js|d\.ts)$/.test(p) || /(^|\/)generated\//.test(p) },

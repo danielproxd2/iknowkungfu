@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Command } from "commander";
 import { changedFiles, planVerify, runVerify, HarnessError, type VerifyScope } from "@iknowkungfu/core";
 import { requireContext } from "./adapt";
@@ -27,7 +29,7 @@ export function registerVerify(program: Command): void {
 
         const changed =
           scope !== "changed" ? [] : opts.files && opts.files.length > 0 ? opts.files : await changedFiles(g.root);
-        const plan = planVerify(scope, changed, ctx.manifest, ctx.map);
+        const plan = planVerify(scope, changed, ctx.manifest, ctx.map, (f) => existsSync(path.join(g.root, f)));
         const stream = !g.json && !g.quiet;
         const result = await runVerify(g.root, plan, {
           timeoutMs: timeoutSec * 1000,

@@ -22,14 +22,16 @@ export function readMap(root: string): ProjectMap | null {
   }
 }
 
-/** Skips the write when inputsHash is unchanged, preserving scannedAt (zero churn). */
+/** Skips the write when nothing agents rely on changed, preserving scannedAt (zero churn). */
 export function writeManifest(
   root: string,
   manifest: RepoManifest,
   opts: { dryRun: boolean },
 ): WriteResult & { fresh: boolean } {
   const existing = readManifest(root);
-  if (existing && existing.inputsHash === manifest.inputsHash && existing.harnessVersion === manifest.harnessVersion) {
+  // Commands can also come from source files (e.g. `import unittest`), which inputsHash does not cover.
+  const facts = (m: RepoManifest) => JSON.stringify([m.inputsHash, m.harnessVersion, m.commands]);
+  if (existing && facts(existing) === facts(parseManifest(manifest))) {
     return { path: MANIFEST_PATH, action: "unchanged", fresh: false };
   }
   return { ...writeManaged(root, MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`, opts), fresh: true };

@@ -1,6 +1,7 @@
 import type { HarnessConfig, ProjectMap, RepoManifest } from "@iknowkungfu/schemas";
 import { pathInArea } from "../artifacts/context";
 import { effectiveRiskAreas } from "../risk/areas";
+import { fillFile } from "../verify/shell";
 
 export interface PrStep {
   title: string;
@@ -61,7 +62,7 @@ export function planSmallPr(task: string, touchHint: string[], ctx: PlanContext)
   const logicFiles = pick(["core-logic"]);
   if (logicFiles.length > 0 || steps.length === 0) {
     const coveringTests = [...new Set(logicFiles.flatMap((f) => nodes.get(f)?.tests ?? []))];
-    const scoped = testFile && coveringTests.length > 0 ? coveringTests.map((t) => testFile.replace("{file}", t)) : test ? [test] : [];
+    const scoped = testFile && coveringTests.length > 0 ? coveringTests.map((t) => fillFile(testFile, t)) : test ? [test] : [];
     steps.push({
       title: "Domain logic + unit tests",
       files: [...logicFiles, ...coveringTests],

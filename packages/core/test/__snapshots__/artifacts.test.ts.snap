@@ -17,7 +17,7 @@ exports[`AGENT_RUNBOOK.md > encodes the loop with real commands and never-edit p
 6. Report: what changed, what you ran, what passed. Claim only what you executed.
 <!-- kungfu:end -->
 
-<!-- kungfu:begin id=rules inputs=c05fe7f4c651 -->
+<!-- kungfu:begin id=rules inputs=b095426f1389 -->
 ## Hard rules
 - Never edit: \`.iknowkungfu/\` — generated
 - Never edit: \`src/db/migrations/**\` — append-only migrations
